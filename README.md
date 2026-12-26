@@ -1,3 +1,19 @@
+# Taiwan Air Quality — Is the air safe to breathe today?
+
+> **Pain point:** AQI numbers without health context do not help decisions. This maps MOENV stations with county summaries and plain-language health guidance.
+
+[English](#english) | [繁體中文](#zh-tw)
+
+**One-line install:** `git clone https://github.com/thorughbred78ai-svg/taiwan-air-quality && cd taiwan-air-quality && cargo run --release → http://127.0.0.1:8928`
+
+![screenshot](docs/screenshot.png)
+
+**Ecosystem:** [Taiwan GIS AI](https://github.com/thorughbred78ai-svg/taiwan-gis-ai) · [Gov Data MCP](https://github.com/thorughbred78ai-svg/taiwan-gov-data-mcp) · [Showcase](https://thorughbred78ai-svg.github.io/)
+
+---
+
+<a id="zh-tw"></a>
+
 # 台灣空氣品質 AQI 平台 / Taiwan Air Quality (AQI) Platform
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
