@@ -1,0 +1,21 @@
+# Privacy / 隱私說明
+
+Creator: HHHuang. License: MIT.
+
+- 本服務在本機 `127.0.0.1` 運行，無登入、無遙測、無分析追蹤。
+  This service runs locally on `127.0.0.1` with no login, telemetry, or analytics.
+- 金鑰（`MOENV_API_KEY`、`CWA_API_KEY`）僅由環境變數讀取，只送往環境部
+  MOENV 與氣象署 CWA 官方端點，不儲存、不記錄、不回傳前端、不外傳第三方。
+  Keys are read from env vars only and sent only to the official MOENV / CWA
+  endpoints; never stored, logged, returned, or shared.
+- 本機資料僅 `data/history.json`（AQI 快照）與 `data/subscriptions.json`
+  （訂閱規則 demo），留在使用者機器上且被 gitignore。
+  Local data is only AQI snapshots and demo subscription rules, kept on the
+  user's machine and git-ignored.
+- 瀏覽器會向 OpenStreetMap／國土測繪中心 NLSC 載入地圖圖磚，及 unpkg 的
+  Leaflet 函式庫；除此之外前端不連外。
+  The browser loads map tiles (OpenStreetMap / NLSC) and Leaflet from unpkg;
+  the frontend makes no other external calls.
+- Telegram 範例（`telegram/`）未預先連接；使用者以自己的 bot token 啟動，
+  token 僅由環境變數讀取。The Telegram example is not pre-connected; the
+  token comes from an env var only.

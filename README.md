@@ -1,0 +1,93 @@
+# 台灣空氣品質 AQI 平台 / Taiwan Air Quality (AQI) Platform
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Rust](https://img.shields.io/badge/Rust-axum-orange.svg)](https://www.rust-lang.org/)
+[![Creator](https://img.shields.io/badge/Creator-HHHuang-blue.svg)](https://github.com/thorughbred78ai-svg)
+
+[繁體中文](#繁體中文) | [English](#english)
+
+![screenshot](docs/screenshot.png)
+
+## 繁體中文
+
+今天空氣好嗎？本平台彙整環境部 MOENV 全台 AQI 測站：GIS 地圖、縣市彙總、
+官方分級健康建議、本機歷史快照趨勢與 CSV 匯出，讓你一眼看懂空氣品質。
+
+### 功能
+- 測站地圖（Leaflet，OpenStreetMap／國土測繪中心 NLSC 底圖切換），依 AQI 分級著色
+- AQI 官方六級分級（良好／普通／對敏感族群不健康／對所有族群不健康／非常不健康／危害）與健康建議
+- 縣市彙總（平均／最高 AQI、最差測站）、測站明細篩選搜尋（PM2.5、PM10、O3 等）
+- 歷史趨勢：本機快照累積（服務運行且抓取成功時記錄，未運行期間無資料，明確標示）
+- CSV 匯出（測站明細／歷史快照）、訂閱規則 demo（本機門檻比對）
+- 氣象署 CWA 紫外線指數（選配 `CWA_API_KEY`）、Telegram 推播範例（`telegram/`）、AI Agent SKILL/API/MCP 說明
+
+### 資料來源（2026-12-26 實測）
+- 環境部 MOENV `AQX_P_432`（空氣品質指標 AQI，每小時）：**需使用者自備
+  `api_key`**（至 [環境資料開放平臺](https://data.moenv.gov.tw) 註冊申請）。
+  無金鑰實測回「api_key 不存在。」；政府資料開放平臺 dataset 40448 亦指向同一
+  API，**無免金鑰即時 AQI 來源**，本專案不爬取、不假造、不內建任何金鑰。
+- 氣象署 CWA `O-A0005-001` 紫外線：需自備 `CWA_API_KEY`（無金鑰實測 401）。
+
+### 快速開始
+```bash
+# 金鑰只放本機環境變數，勿入 repo、勿經聊天
+export MOENV_API_KEY=你的api_key
+export CWA_API_KEY=你的CWA金鑰   # 選配，紫外線
+cargo run --release              # http://127.0.0.1:8928
+```
+或下載 Release binary 後以相同環境變數執行。systemd socket activation 範例見 `systemd/`。
+
+### 誠實邊界
+- 非官方工具，正式資訊以[環境部空氣品質監測網](https://airtw.moenv.gov.tw)為準
+- 無金鑰／抓取失敗／測站無值一律「無法判讀」，**不標示良好或安全**
+- 歷史趨勢為本機快照累積，非官方歷史資料庫；服務未運行期間無資料
+- 金鑰不儲存、不記錄、不回傳前端，只送往 MOENV／CWA 官方端點
+- 本機 127.0.0.1 無登入，勿直接公開至網際網路
+
+Creator: HHHuang。相關專案見 [台灣水資源開放系列](https://github.com/thorughbred78ai-svg/taiwan-water-open-series)。
+
+## English
+
+How is the air today? This platform aggregates MOENV AQI stations across
+Taiwan: GIS map, county summary, official health guidance, local history
+snapshots and CSV export.
+
+### Features
+- Station map (Leaflet, OpenStreetMap / NLSC basemap toggle), colored by AQI band
+- Official six AQI bands (Good / Moderate / USG / Unhealthy / Very unhealthy /
+  Hazardous) with health guidance for the general public and sensitive groups
+- County summary (average / max AQI, worst station), station filtering and
+  search (PM2.5, PM10, O3, ...)
+- History trend from accumulated local snapshots (recorded only while the
+  service runs and fetches succeed; gaps are labelled, never backfilled)
+- CSV export (stations / history), subscription-rule demo (local threshold check)
+- CWA UV index (optional `CWA_API_KEY`), Telegram push example (`telegram/`),
+  AI Agent SKILL/API/MCP docs
+
+### Data sources (probed 2026-12-26)
+- MOENV `AQX_P_432` (hourly AQI): **user-supplied `api_key` required**
+  (register at the [MOENV open data platform](https://data.moenv.gov.tw)).
+  Without a key the API replies "api_key 不存在。"; data.gov.tw dataset 40448
+  points to the same API. **There is no keyless live AQI source**; this
+  project does not scrape, fabricate, or bundle any key.
+- CWA `O-A0005-001` UV index: user-supplied `CWA_API_KEY` (401 without one).
+
+### Quick start
+```bash
+export MOENV_API_KEY=your-api-key
+export CWA_API_KEY=your-cwa-key   # optional, UV index
+cargo run --release               # http://127.0.0.1:8928
+```
+
+### Honest limits
+- Unofficial tool; the [official MOENV air quality site](https://airtw.moenv.gov.tw) prevails
+- No key, a failed fetch, or a station without a value is always "unknown",
+  **never good or safe**
+- History is accumulated local snapshots, not an official archive
+- Keys are never stored, logged, or returned to the frontend; they are sent
+  only to the official MOENV / CWA endpoints
+- Binds 127.0.0.1 with no login; do not expose directly to the internet
+- Station names are upstream proper nouns and stay in Chinese in English mode;
+  county names are mapped to English
+
+Creator: HHHuang. See also the [Taiwan Water Open Series](https://github.com/thorughbred78ai-svg/taiwan-water-open-series).

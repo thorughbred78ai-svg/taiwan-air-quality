@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>台灣空氣品質 AQI / Taiwan Air Quality</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--bg:#0f172a;--card:#1e293b;--text:#e2e8f0;--muted:#94a3b8;--accent:#38bdf8;--unknown:#64748b}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"Noto Sans TC",sans-serif;background:var(--bg);color:var(--text)}
+header{padding:20px;max-width:1100px;margin:auto}
+h1{font-size:22px;margin:0 0 6px}.sub{color:var(--muted);font-size:14px;line-height:1.6}
+main{max-width:1100px;margin:auto;padding:0 20px 40px}
+.bar{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0;align-items:center}
+button{background:var(--accent);color:#082f49;border:0;border-radius:8px;padding:8px 16px;font-weight:700;cursor:pointer}
+button.ghost{background:var(--card);color:var(--text);border:1px solid #334155}
+select,input{background:var(--card);color:var(--text);border:1px solid #334155;border-radius:8px;padding:8px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:14px 0}
+.card{background:var(--card);border-radius:12px;padding:16px}
+.card .v{font-size:26px;font-weight:800}.card .k{color:var(--muted);font-size:13px;margin-bottom:6px}
+#map{height:420px;border-radius:12px;margin:14px 0;z-index:0}
+table{width:100%;border-collapse:collapse;background:var(--card);border-radius:12px;overflow:hidden;font-size:14px;margin:14px 0}
+th,td{padding:9px 10px;text-align:left;border-bottom:1px solid #334155}
+.badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700;color:#0f172a}
+.badge.unknown{background:var(--unknown);color:#fff}
+.note{color:var(--muted);font-size:13px;line-height:1.7;margin-top:16px}
+a{color:var(--accent)}h2{font-size:17px;margin:22px 0 4px}
+.legend td:first-child{width:120px}
+</style>
+</head>
+<body>
+<header>
+<h1 id="t-title">台灣空氣品質 AQI</h1>
+<div class="sub" id="t-sub">環境部測站地圖、縣市彙總、健康建議與本機歷史快照</div>
+<div class="bar">
+<button id="btn-refresh">立即更新</button>
+<button class="ghost" id="btn-lang">English</button>
+<a href="/api/export.csv"><button class="ghost" id="btn-csv">匯出測站 CSV</button></a>
+<a href="/api/export.csv?type=history"><button class="ghost" id="btn-csv-h">匯出歷史 CSV</button></a>
+<select id="basemap"><option value="osm">OpenStreetMap</option><option value="nlsc">NLSC</option></select>
+</div>
+<div class="sub" id="meta"></div>
+</header>
+<main>
+<section class="cards">
+<div class="card"><div class="k" id="k-stations">測站數（有 AQI）</div><div class="v" id="c-stations">-</div></div>
+<div class="card"><div class="k" id="k-worst">目前最差測站</div><div class="v" id="c-worst">-</div></div>
+<div class="card"><div class="k" id="k-uv">紫外線指數（CWA，選配金鑰）</div><div class="v" id="c-uv">-</div><div class="sub" id="uv-note"></div></div>
+</section>
+
+<h2 id="h-map">測站地圖</h2>
+<div id="map"></div>
+
+<h2 id="h-counties">縣市彙總（依最高 AQI 排序）</h2>
+<table><thead><tr>
+<th id="th-county">縣市</th><th id="th-cstations">測站</th><th id="th-avg">平均 AQI</th>
+<th id="th-max">最高 AQI</th><th id="th-grade">分級</th><th id="th-worst">最差測站</th>
+</tr></thead><tbody id="county-rows"></tbody></table>
+
+<h2 id="h-stations">測站明細</h2>
+<div class="bar">
+<select id="filter-county"></select>
+<input id="filter-text" type="search">
+</div>
+<table><thead><tr>
+<th id="th-site">測站</th><th id="th-scounty">縣市</th><th>AQI</th><th id="th-sgrade">分級</th>
+<th id="th-pollutant">指標污染物</th><th>PM2.5</th><th>PM10</th><th>O3</th><th id="th-time">發布時間</th>
+</tr></thead><tbody id="station-rows"></tbody></table>
+
+<h2 id="h-grades">AQI 分級與健康建議（環境部）</h2>
+<table class="legend"><thead><tr>
+<th id="th-range">AQI 範圍</th><th id="th-gname">分級</th><th id="th-advice-g">一般民眾</th><th id="th-advice-s">敏感族群</th>
+</tr></thead><tbody id="grade-rows"></tbody></table>
+
+<h2 id="h-trend">歷史趨勢（本機快照累積）</h2>
+<div class="card">
+<div class="bar"><select id="trend-county"></select><span class="sub" id="trend-note"></span></div>
+<svg id="trend" width="100%" height="110" preserveAspectRatio="none" viewBox="0 0 600 110"></svg>
+</div>
+
+<h2 id="h-subs">訂閱規則（demo，本機比對）</h2>
+<div class="card">
+<div class="bar">
+<select id="sub-county"></select>
+<input id="sub-threshold" type="number" min="1" max="500" value="101" style="width:90px">
+<button id="btn-sub-add">新增規則</button>
+</div>
+<div class="sub" id="sub-note"></div>
+<table><thead><tr><th id="th-sub-county">縣市</th><th id="th-sub-th">門檻 AQI</th><th id="th-sub-state">目前狀態</th><th></th></tr></thead>
+<tbody id="sub-rows"></tbody></table>
+</div>
+
+<p class="note" id="disclaimer"></p>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const COUNTY_EN={"臺北市":"Taipei","台北市":"Taipei","新北市":"New Taipei","桃園市":"Taoyuan","臺中市":"Taichung","台中市":"Taichung","臺南市":"Tainan","台南市":"Tainan","高雄市":"Kaohsiung","基隆市":"Keelung","新竹市":"Hsinchu City","新竹縣":"Hsinchu County","苗栗縣":"Miaoli","彰化縣":"Changhua","南投縣":"Nantou","雲林縣":"Yunlin","嘉義市":"Chiayi City","嘉義縣":"Chiayi County","屏東縣":"Pingtung","宜蘭縣":"Yilan","花蓮縣":"Hualien","臺東縣":"Taitung","台東縣":"Taitung","澎湖縣":"Penghu","金門縣":"Kinmen","連江縣":"Lienchiang"};
+const POLLUTANT_EN={"細懸浮微粒":"PM2.5","懸浮微粒":"PM10","臭氧":"O3","二氧化氮":"NO2","二氧化硫":"SO2","一氧化碳":"CO"};
+const I18N={
+zh:{title:"台灣空氣品質 AQI",sub:"環境部測站地圖、縣市彙總、健康建議與本機歷史快照",refresh:"立即更新",csv:"匯出測站 CSV",csvH:"匯出歷史 CSV",
+stations:"測站數（有 AQI）",worst:"目前最差測站",uv:"紫外線指數（CWA，選配金鑰）",map:"測站地圖",counties:"縣市彙總（依最高 AQI 排序）",
+county:"縣市",cstations:"測站",avg:"平均 AQI",max:"最高 AQI",grade:"分級",worstStation:"最差測站",
+stationList:"測站明細",site:"測站",pollutant:"指標污染物",time:"發布時間",allCounties:"全部縣市",searchPh:"搜尋測站",
+gradesTitle:"AQI 分級與健康建議（環境部）",range:"AQI 範圍",gname:"分級",adviceG:"一般民眾",adviceS:"敏感族群",
+trend:"歷史趨勢（本機快照累積）",subs:"訂閱規則（demo，本機比對）",addRule:"新增規則",threshold:"門檻 AQI",state:"目前狀態",del:"刪除",
+nokey:"未設定 MOENV_API_KEY：無法判讀（不代表空氣品質良好或安全）。請至環境部環境資料開放平臺申請 api_key 後以環境變數設定。",
+upstreamErr:"上游抓取失敗：無法判讀（不代表空氣品質良好或安全）。",published:"資料發布時間",fetched:"抓取時間",
+noData:"目前無測站資料",unknown:"無法判讀",
+gradeNames:{good:"良好",moderate:"普通",usg:"對敏感族群不健康",unhealthy:"對所有族群不健康",very_unhealthy:"非常不健康",hazardous:"危害",unknown:"無法判讀"},
+ruleStates:{triggered:"已達門檻",not_triggered:"未達門檻",unknown:"無法判讀"}},
+en:{title:"Taiwan Air Quality (AQI)",sub:"MOENV station map, county summary, health guidance and local history snapshots",refresh:"Refresh now",csv:"Export stations CSV",csvH:"Export history CSV",
+stations:"Stations (with AQI)",worst:"Worst station now",uv:"UV index (CWA, optional key)",map:"Station map",counties:"County summary (sorted by max AQI)",
+county:"County",cstations:"Stations",avg:"Avg AQI",max:"Max AQI",grade:"Band",worstStation:"Worst station",
+stationList:"Stations",site:"Station",pollutant:"Main pollutant",time:"Publish time",allCounties:"All counties",searchPh:"Search stations",
+gradesTitle:"AQI bands and health guidance (MOENV)",range:"AQI range",gname:"Band",adviceG:"General public",adviceS:"Sensitive groups",
+trend:"History trend (accumulated local snapshots)",subs:"Subscription rules (demo, local check)",addRule:"Add rule",threshold:"Threshold AQI",state:"Current state",del:"Delete",
+nokey:"MOENV_API_KEY is not set: cannot judge (does not mean air quality is good or safe). Apply for an api_key on the MOENV open data platform and set it as an env var.",
+upstreamErr:"Upstream fetch failed: cannot judge (does not mean air quality is good or safe).",published:"Data publish time",fetched:"Fetched at",
+noData:"No station data right now",unknown:"Unknown",
+gradeNames:{good:"Good",moderate:"Moderate",usg:"Unhealthy for sensitive groups",unhealthy:"Unhealthy",very_unhealthy:"Very unhealthy",hazardous:"Hazardous",unknown:"Unknown"},
+ruleStates:{triggered:"Threshold reached",not_triggered:"Below threshold",unknown:"Unknown"}}
+};
+let lang=localStorage.getItem("air-quality-lang")||"zh";
+let lastData=null,lastGrades=null,lastHistory=null;
+function t(){return I18N[lang]}
+function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function countyName(c){return lang==="en"?(COUNTY_EN[c]||c):c}
+function gradeBadge(g){
+ const gr=(lastGrades?.grades||[]).find(x=>x.id===g);
+ const color=gr?gr.color:"#64748b";
+ return `<span class="badge ${g==="unknown"?"unknown":""}" style="${g==="unknown"?"":"background:"+color}">${esc(t().gradeNames[g]||g)}</span>`;
+}
+const map=L.map("map").setView([23.7,120.95],7);
+const osm=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:"© OpenStreetMap contributors"});
+const nlsc=L.tileLayer("https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}",{attribution:"NLSC"});
+osm.addTo(map);
+let markers=L.layerGroup().addTo(map);
+document.getElementById("basemap").onchange=e=>{
+ if(e.target.value==="nlsc"){map.removeLayer(osm);nlsc.addTo(map);}
+ else{map.removeLayer(nlsc);osm.addTo(map);}
+};
+function applyLang(){
+ document.documentElement.lang=lang==="zh"?"zh-TW":"en";
+ const d=t(),set=(id,v)=>document.getElementById(id).textContent=v;
+ set("t-title",d.title);set("t-sub",d.sub);set("btn-refresh",d.refresh);
+ set("btn-csv",d.csv);set("btn-csv-h",d.csvH);
+ document.getElementById("btn-lang").textContent=lang==="zh"?"English":"繁體中文";
+ set("k-stations",d.stations);set("k-worst",d.worst);set("k-uv",d.uv);
+ set("h-map",d.map);set("h-counties",d.counties);
+ set("th-county",d.county);set("th-cstations",d.cstations);set("th-avg",d.avg);
+ set("th-max",d.max);set("th-grade",d.grade);set("th-worst",d.worstStation);
+ set("h-stations",d.stationList);set("th-site",d.site);set("th-scounty",d.county);
+ set("th-sgrade",d.grade);set("th-pollutant",d.pollutant);set("th-time",d.time);
+ document.getElementById("filter-text").placeholder=d.searchPh;
+ set("h-grades",d.gradesTitle);set("th-range",d.range);set("th-gname",d.gname);
+ set("th-advice-g",d.adviceG);set("th-advice-s",d.adviceS);
+ set("h-trend",d.trend);set("h-subs",d.subs);set("btn-sub-add",d.addRule);
+ set("th-sub-county",d.county);set("th-sub-th",d.threshold);set("th-sub-state",d.state);
+ if(lastData)render();
+}
+function render(){
+ const d=t(),j=lastData;
+ document.getElementById("c-stations").textContent=j.station_count?`${j.stations_with_aqi} / ${j.station_count}`:"-";
+ document.getElementById("c-worst").innerHTML=j.worst_station
+   ?`${esc(j.worst_station.aqi)} ${gradeBadge(j.worst_station.grade)}<div class="sub">${esc(countyName(j.worst_station.county))} ${esc(j.worst_station.site_name)}</div>`
+   :esc(d.unknown);
+ let meta="";
+ if(j.status==="no_key")meta=d.nokey;
+ else if(j.status!=="ok")meta=d.upstreamErr+(j.error?" ("+j.error+")":"");
+ if(j.publish_time)meta+=(meta?" ":"")+d.published+": "+j.publish_time;
+ if(j.fetched_at)meta+=(meta?" · ":"")+d.fetched+": "+new Date(j.fetched_at*1000).toLocaleString();
+ document.getElementById("meta").textContent=meta;
+ // map markers
+ markers.clearLayers();
+ for(const s of j.stations){
+  if(s.lat==null||s.lon==null)continue;
+  const gr=(lastGrades?.grades||[]).find(x=>x.id===s.grade);
+  L.circleMarker([s.lat,s.lon],{radius:9,color:"#0f172a",weight:1,fillColor:gr?gr.color:"#64748b",fillOpacity:0.9})
+   .bindPopup(`<b>${esc(s.site_name)}</b> (${esc(countyName(s.county))})<br>AQI: ${s.aqi??d.unknown} ${esc(d.gradeNames[s.grade]||s.grade)}<br>PM2.5: ${s.pm25??"-"} · PM10: ${s.pm10??"-"}<br>${esc(s.publish_time)}`)
+   .addTo(markers);
+ }
+ // counties
+ document.getElementById("county-rows").innerHTML=j.counties.length?j.counties.map(c=>
+  `<tr><td>${esc(countyName(c.county))}</td><td>${c.stations_with_aqi} / ${c.stations}</td>`+
+  `<td>${c.avg_aqi==null?"-":c.avg_aqi.toFixed(1)}</td><td>${c.max_aqi??"-"}</td>`+
+  `<td>${gradeBadge(c.grade)}</td><td>${esc(c.worst_station||"-")}</td></tr>`).join("")
+  :`<tr><td colspan="6">${esc(d.noData)} — ${esc(d.unknown)}</td></tr>`;
+ // county selects (keep selection)
+ for(const id of ["filter-county","trend-county","sub-county"]){
+  const sel=document.getElementById(id),prev=sel.value;
+  const opts=(id==="filter-county"?`<option value="">${esc(d.allCounties)}</option>`:"")+
+    j.counties.map(c=>`<option value="${esc(c.county)}">${esc(countyName(c.county))}</option>`).join("");
+  sel.innerHTML=opts;
+  if([...sel.options].some(o=>o.value===prev))sel.value=prev;
+ }
+ renderStations();renderGrades();renderTrend();
+ document.getElementById("disclaimer").textContent=(lang==="zh"?j.disclaimer_zh:j.disclaimer_en)+" ";
+ const a=document.createElement("a");a.href=j.official_site;a.textContent="airtw.moenv.gov.tw";a.target="_blank";a.rel="noopener";
+ document.getElementById("disclaimer").appendChild(a);
+}
+function renderStations(){
+ const d=t(),j=lastData;
+ const fc=document.getElementById("filter-county").value;
+ const ft=document.getElementById("filter-text").value.trim().toLowerCase();
+ const list=j.stations.filter(s=>(!fc||s.county===fc)&&(!ft||s.site_name.toLowerCase().includes(ft)||s.county.includes(ft)));
+ document.getElementById("station-rows").innerHTML=list.length?list.map(s=>
+  `<tr><td>${esc(s.site_name)}</td><td>${esc(countyName(s.county))}</td><td>${s.aqi??"-"}</td>`+
+  `<td>${gradeBadge(s.grade)}</td><td>${esc(lang==="en"?(POLLUTANT_EN[s.pollutant]||s.pollutant):s.pollutant)}</td>`+
+  `<td>${s.pm25??"-"}</td><td>${s.pm10??"-"}</td><td>${s.o3??"-"}</td><td>${esc(s.publish_time)}</td></tr>`).join("")
+  :`<tr><td colspan="9">${esc(d.noData)} — ${esc(d.unknown)}</td></tr>`;
+}
+function renderGrades(){
+ if(!lastGrades)return;
+ document.getElementById("grade-rows").innerHTML=lastGrades.grades.map(g=>
+  `<tr><td><span class="badge" style="background:${g.color}">${g.min}–${g.max}</span></td>`+
+  `<td>${esc(lang==="zh"?g.name_zh:g.name_en)}</td>`+
+  `<td>${esc(lang==="zh"?g.advice_general_zh:g.advice_general_en)}</td>`+
+  `<td>${esc(lang==="zh"?g.advice_sensitive_zh:g.advice_sensitive_en)}</td></tr>`).join("");
+}
+function renderTrend(){
+ const svg=document.getElementById("trend");
+ if(!lastHistory){svg.innerHTML="";return}
+ document.getElementById("trend-note").textContent=lang==="zh"?lastHistory.note_zh:lastHistory.note_en;
+ const county=document.getElementById("trend-county").value;
+ const pts=lastHistory.history.map(h=>{
+   const c=h.counties.find(x=>x.county===county);
+   return c&&c.avg_aqi!=null?c.avg_aqi:null;
+ }).filter(x=>x!=null);
+ if(pts.length<2){svg.innerHTML="";return}
+ const max=Math.max(...pts,100);
+ const line=pts.map((p,i)=>((i/(pts.length-1))*600).toFixed(1)+","+(104-(p/max)*98).toFixed(1)).join(" ");
+ svg.innerHTML=`<polyline fill="none" stroke="#38bdf8" stroke-width="2" points="${line}"/>`;
+}
+async function loadSubs(){
+ const d=t();
+ const j=await (await fetch("/api/subscriptions")).json();
+ document.getElementById("sub-note").textContent=lang==="zh"?j.note_zh:j.note_en;
+ document.getElementById("sub-rows").innerHTML=j.rules.map(r=>
+  `<tr><td>${esc(countyName(r.county))}</td><td>${r.threshold}</td>`+
+  `<td>${esc(d.ruleStates[r.state]||r.state)}</td>`+
+  `<td><button class="ghost" data-del="${esc(r.id)}">${esc(d.del)}</button></td></tr>`).join("");
+ document.querySelectorAll("[data-del]").forEach(b=>b.onclick=async()=>{
+  await fetch("/api/subscriptions/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:b.dataset.del})});
+  loadSubs();
+ });
+}
+async function load(refresh){
+ lastGrades=await (await fetch("/api/grades")).json();
+ lastData=await (await fetch(refresh?"/api/refresh":"/api/aqi",{method:refresh?"POST":"GET"})).json();
+ lastHistory=await (await fetch("/api/history")).json();
+ render();loadSubs();
+ const uv=await (await fetch("/api/uv")).json();
+ document.getElementById("c-uv").textContent=uv.max_uv==null?t().unknown:uv.max_uv;
+ document.getElementById("uv-note").textContent=lang==="zh"?uv.note_zh:uv.note_en;
+}
+document.getElementById("btn-refresh").onclick=()=>load(true);
+document.getElementById("btn-lang").onclick=()=>{lang=lang==="zh"?"en":"zh";localStorage.setItem("air-quality-lang",lang);applyLang();load(false)};
+document.getElementById("filter-county").onchange=renderStations;
+document.getElementById("filter-text").oninput=renderStations;
+document.getElementById("trend-county").onchange=renderTrend;
+document.getElementById("btn-sub-add").onclick=async()=>{
+ const county=document.getElementById("sub-county").value;
+ const threshold=+document.getElementById("sub-threshold").value;
+ if(!county||!threshold)return;
+ await fetch("/api/subscriptions",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({county,threshold})});
+ loadSubs();
+};
+applyLang();load(false);
+</script>
+</body>
+</html>
