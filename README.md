@@ -34,6 +34,8 @@
 - AQI 官方六級分級（良好／普通／對敏感族群不健康／對所有族群不健康／非常不健康／危害）與健康建議
 - 縣市彙總（平均／最高 AQI、最差測站）、測站明細篩選搜尋（PM2.5、PM10、O3 等）
 - 歷史趨勢：本機快照累積（服務運行且抓取成功時記錄，未運行期間無資料，明確標示）
+- 時間序列歷線：`/api/timeseries` 目錄＋查詢（全國/縣市平均與最高 AQI、測站數；`.csv` 匯出）、圖表 UI；無金鑰/無快照一律 `cannot_judge`，不假造、不標良好
+- 指標儀表板：`/api/indicators`＋UI 面板（AQI 分級分布、測站/縣市完整度、PM2.5/PM10/O3 彙總、資料新鮮度、快照數）；本機彙總非官方警戒，無資料明示無法判讀
 - CSV 匯出（測站明細／歷史快照）、訂閱規則 demo（本機門檻比對）
 - 氣象署 CWA 紫外線指數（選配 `CWA_API_KEY`）、Telegram 推播範例（`telegram/`）、AI Agent SKILL/API/MCP 說明
 
@@ -56,7 +58,8 @@ cargo run --release              # http://127.0.0.1:8928
 ### 誠實邊界
 - 非官方工具，正式資訊以[環境部空氣品質監測網](https://airtw.moenv.gov.tw)為準
 - 無金鑰／抓取失敗／測站無值一律「無法判讀」，**不標示良好或安全**
-- 歷史趨勢為本機快照累積，非官方歷史資料庫；服務未運行期間無資料
+- 歷史趨勢/歷線為本機快照累積，非官方歷史資料庫；服務未運行期間無資料
+- 指標為本機彙總，非官方警戒或官方全國指標
 - 金鑰不儲存、不記錄、不回傳前端，只送往 MOENV／CWA 官方端點
 - 本機 127.0.0.1 無登入，勿直接公開至網際網路
 
@@ -76,6 +79,13 @@ snapshots and CSV export.
   search (PM2.5, PM10, O3, ...)
 - History trend from accumulated local snapshots (recorded only while the
   service runs and fetches succeed; gaps are labelled, never backfilled)
+- Time series: `/api/timeseries` catalog + query (national/county average and
+  max AQI, station counts; `.csv` export) with a chart UI; no key or no
+  snapshots is always `cannot_judge`, never fabricated or shown as good
+- Indicator dashboard: `/api/indicators` + UI panel (AQI band distribution,
+  station/county completeness, PM2.5/PM10/O3 aggregates, data freshness,
+  snapshot count); local aggregates, not official alerts, missing data is
+  explicitly cannot-judge
 - CSV export (stations / history), subscription-rule demo (local threshold check)
 - CWA UV index (optional `CWA_API_KEY`), Telegram push example (`telegram/`),
   AI Agent SKILL/API/MCP docs
@@ -99,7 +109,8 @@ cargo run --release               # http://127.0.0.1:8928
 - Unofficial tool; the [official MOENV air quality site](https://airtw.moenv.gov.tw) prevails
 - No key, a failed fetch, or a station without a value is always "unknown",
   **never good or safe**
-- History is accumulated local snapshots, not an official archive
+- History/time series are accumulated local snapshots, not an official archive
+- Indicators are local aggregates, not official alerts or a national index
 - Keys are never stored, logged, or returned to the frontend; they are sent
   only to the official MOENV / CWA endpoints
 - Binds 127.0.0.1 with no login; do not expose directly to the internet

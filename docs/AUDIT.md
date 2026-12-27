@@ -10,6 +10,7 @@ Dependabot (`.github/dependabot.yml`) watches Cargo and GitHub Actions
 weekly; GitHub secret scanning and push protection are enabled on the repo.
 
 ## Latest result / 最近結果
+- 2026-12-27 (v1.2.0):  scanned 60 crate dependencies — **no known vulnerabilities**, exit code 0. / 無已知漏洞。
 - 2026-12-26: `cargo audit` (cargo-audit 0.23.0, 1691 advisories loaded)
   scanned 60 crate dependencies from `Cargo.lock` — **no known
   vulnerabilities**, exit code 0.

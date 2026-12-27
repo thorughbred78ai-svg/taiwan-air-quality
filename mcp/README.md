@@ -9,6 +9,8 @@
 | `aqi_counties` | `GET /api/counties` |
 | `aqi_grades` | `GET /api/grades` |
 | `aqi_history` | `GET /api/history` |
+| `aqi_timeseries` | `GET /api/timeseries`（`?series=<id>` 查詢） |
+| `aqi_indicators` | `GET /api/indicators` |
 | `uv_now` | `GET /api/uv` |
 | `aqi_refresh` | `POST /api/refresh`（需使用者確認） |
 

@@ -78,6 +78,20 @@ a{color:var(--accent)}h2{font-size:17px;margin:22px 0 4px}
 <svg id="trend" width="100%" height="110" preserveAspectRatio="none" viewBox="0 0 600 110"></svg>
 </div>
 
+<h2 id="h-ts">時間序列歷線（本機快照）</h2>
+<div class="card">
+<div class="bar"><select id="ts-series"></select><a id="ts-csv-link" href="/api/timeseries.csv"><button class="ghost" id="btn-ts-csv">歷線 CSV</button></a><span class="sub" id="ts-note"></span></div>
+<svg id="ts-chart" width="100%" height="110" preserveAspectRatio="none" viewBox="0 0 600 110"></svg>
+<div class="sub" id="ts-meta"></div>
+</div>
+
+<h2 id="h-ind">指標儀表板（本機彙總）</h2>
+<div class="card">
+<div class="sub" id="ind-note"></div>
+<table><thead><tr><th id="th-ind-name">指標</th><th id="th-ind-value">值</th><th id="th-ind-detail">判讀／說明</th></tr></thead>
+<tbody id="ind-rows"></tbody></table>
+</div>
+
 <h2 id="h-subs">訂閱規則（demo，本機比對）</h2>
 <div class="card">
 <div class="bar">
@@ -810,7 +824,7 @@ stations:"測站數（有 AQI）",worst:"目前最差測站",uv:"紫外線指數
 county:"縣市",cstations:"測站",avg:"平均 AQI",max:"最高 AQI",grade:"分級",worstStation:"最差測站",
 stationList:"測站明細",site:"測站",pollutant:"指標污染物",time:"發布時間",allCounties:"全部縣市",searchPh:"搜尋測站",
 gradesTitle:"AQI 分級與健康建議（環境部）",range:"AQI 範圍",gname:"分級",adviceG:"一般民眾",adviceS:"敏感族群",
-trend:"歷史趨勢（本機快照累積）",subs:"訂閱規則（demo，本機比對）",addRule:"新增規則",threshold:"門檻 AQI",state:"目前狀態",del:"刪除",
+trend:"歷史趨勢（本機快照累積）",tsTitle:"時間序列歷線（本機快照）",tsCsv:"歷線 CSV",indTitle:"指標儀表板（本機彙總）",indName:"指標",indValue:"值",indDetail:"判讀／說明",cannotJudge:"無法判讀",known:"可判讀",tsPoints:"資料點",tsInsufficient:"資料點不足（需金鑰並累積快照）：無法判讀，不代表空氣品質良好或安全",subs:"訂閱規則（demo，本機比對）",addRule:"新增規則",threshold:"門檻 AQI",state:"目前狀態",del:"刪除",
 nokey:"未設定 MOENV_API_KEY：無法判讀（不代表空氣品質良好或安全）。請至環境部環境資料開放平臺申請 api_key 後以環境變數設定。",
 upstreamErr:"上游抓取失敗：無法判讀（不代表空氣品質良好或安全）。",published:"資料發布時間",fetched:"抓取時間",
 noData:"目前無測站資料",unknown:"無法判讀",
@@ -821,7 +835,7 @@ stations:"Stations (with AQI)",worst:"Worst station now",uv:"UV index (CWA, opti
 county:"County",cstations:"Stations",avg:"Avg AQI",max:"Max AQI",grade:"Band",worstStation:"Worst station",
 stationList:"Stations",site:"Station",pollutant:"Main pollutant",time:"Publish time",allCounties:"All counties",searchPh:"Search stations",
 gradesTitle:"AQI bands and health guidance (MOENV)",range:"AQI range",gname:"Band",adviceG:"General public",adviceS:"Sensitive groups",
-trend:"History trend (accumulated local snapshots)",subs:"Subscription rules (demo, local check)",addRule:"Add rule",threshold:"Threshold AQI",state:"Current state",del:"Delete",
+trend:"History trend (accumulated local snapshots)",tsTitle:"Time series (local snapshots)",tsCsv:"Series CSV",indTitle:"Indicator dashboard (local aggregates)",indName:"Indicator",indValue:"Value",indDetail:"Judgement / detail",cannotJudge:"Cannot judge",known:"Known",tsPoints:"points",tsInsufficient:"Not enough points (needs a key and accumulated snapshots): cannot judge, never good or safe",subs:"Subscription rules (demo, local check)",addRule:"Add rule",threshold:"Threshold AQI",state:"Current state",del:"Delete",
 nokey:"MOENV_API_KEY is not set: cannot judge (does not mean air quality is good or safe). Apply for an api_key on the MOENV open data platform and set it as an env var.",
 upstreamErr:"Upstream fetch failed: cannot judge (does not mean air quality is good or safe).",published:"Data publish time",fetched:"Fetched at",
 noData:"No station data right now",unknown:"Unknown",
@@ -829,7 +843,7 @@ gradeNames:{good:"Good",moderate:"Moderate",usg:"Unhealthy for sensitive groups"
 ruleStates:{triggered:"Threshold reached",not_triggered:"Below threshold",unknown:"Unknown"}}
 };
 let lang=localStorage.getItem("air-quality-lang")||"zh";
-let lastData=null,lastGrades=null,lastHistory=null;
+let lastData=null,lastGrades=null,lastHistory=null,lastTs=null,lastInd=null;
 function t(){return I18N[lang]}
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function countyName(c){return lang==="en"?(COUNTY_EN[c]||c):c}
@@ -862,7 +876,9 @@ function applyLang(){
  document.getElementById("filter-text").placeholder=d.searchPh;
  set("h-grades",d.gradesTitle);set("th-range",d.range);set("th-gname",d.gname);
  set("th-advice-g",d.adviceG);set("th-advice-s",d.adviceS);
- set("h-trend",d.trend);set("h-subs",d.subs);set("btn-sub-add",d.addRule);
+ set("h-trend",d.trend);set("h-ts",d.tsTitle);set("btn-ts-csv",d.tsCsv);set("h-ind",d.indTitle);
+ set("th-ind-name",d.indName);set("th-ind-value",d.indValue);set("th-ind-detail",d.indDetail);
+ set("h-subs",d.subs);set("btn-sub-add",d.addRule);
  set("th-sub-county",d.county);set("th-sub-th",d.threshold);set("th-sub-state",d.state);
  if(lastData)render();
 }
@@ -901,7 +917,7 @@ function render(){
   sel.innerHTML=opts;
   if([...sel.options].some(o=>o.value===prev))sel.value=prev;
  }
- renderStations();renderGrades();renderTrend();
+ renderStations();renderGrades();renderTrend();renderTs();renderInd();
  document.getElementById("disclaimer").textContent=(lang==="zh"?j.disclaimer_zh:j.disclaimer_en)+" ";
  const a=document.createElement("a");a.href=j.official_site;a.textContent="airtw.moenv.gov.tw";a.target="_blank";a.rel="noopener";
  document.getElementById("disclaimer").appendChild(a);
@@ -939,6 +955,44 @@ function renderTrend(){
  const line=pts.map((p,i)=>((i/(pts.length-1))*600).toFixed(1)+","+(104-(p/max)*98).toFixed(1)).join(" ");
  svg.innerHTML=`<polyline fill="none" stroke="#38bdf8" stroke-width="2" points="${line}"/>`;
 }
+
+function tsName(x){
+ let n=lang==="zh"?x.name_zh:x.name_en;
+ const m=x.id&&x.id.match(/^county_(?:avg|max)_aqi:(.+)$/);
+ if(m&&lang==="en")n=n.replace(m[1],countyName(m[1]));
+ return n;
+}
+async function renderTs(){
+ const d=t(),sel=document.getElementById("ts-series"),svg=document.getElementById("ts-chart");
+ if(!lastTs){svg.innerHTML="";return}
+ document.getElementById("ts-note").textContent=lang==="zh"?lastTs.note_zh:lastTs.note_en;
+ const prev=sel.value;
+ sel.innerHTML=lastTs.series.map(x=>`<option value="${esc(x.id)}">${esc(tsName(x))} (${x.points})</option>`).join("");
+ if([...sel.options].some(o=>o.value===prev))sel.value=prev;
+ const id=sel.value;
+ document.getElementById("ts-csv-link").href="/api/timeseries.csv?series="+encodeURIComponent(id);
+ const j=await (await fetch("/api/timeseries?series="+encodeURIComponent(id))).json();
+ const pts=(j.points||[]).map(p=>p.value).filter(v=>v!=null);
+ const meta=document.getElementById("ts-meta");
+ if(pts.length<2){svg.innerHTML="";meta.textContent=d.tsInsufficient+" · "+pts.length+" "+d.tsPoints;return}
+ const max=Math.max(...pts,1),min=Math.min(...pts,0),span=(max-min)||1;
+ const line=pts.map((p,i)=>((i/(pts.length-1))*600).toFixed(1)+","+(104-((p-min)/span)*98).toFixed(1)).join(" ");
+ svg.innerHTML=`<polyline fill="none" stroke="#38bdf8" stroke-width="2" points="${line}"/>`;
+ const first=j.points[0],last=j.points[j.points.length-1];
+ meta.textContent=pts.length+" "+d.tsPoints+" · "+first.publish_time+" → "+last.publish_time+" · "+last.value+" "+j.unit;
+}
+function renderInd(){
+ const d=t();
+ if(!lastInd)return;
+ document.getElementById("ind-note").textContent=lang==="zh"?lastInd.note_zh:lastInd.note_en;
+ document.getElementById("ind-rows").innerHTML=lastInd.indicators.map(i=>{
+  let detail=lang==="zh"?i.detail_zh:i.detail_en;
+  if(i.distribution)detail+=" · "+Object.entries(i.distribution).map(([g,n])=>(d.gradeNames[g]||g)+": "+n).join(" / ");
+  const val=i.value==null?d.cannotJudge:(i.value+" "+i.unit);
+  const judge=i.judgement==="known"?d.known:d.cannotJudge;
+  return `<tr><td>${esc(lang==="zh"?i.name_zh:i.name_en)}</td><td>${esc(val)}</td><td>${esc(judge)} — ${esc(detail)}</td></tr>`;
+ }).join("");
+}
 async function loadSubs(){
  const d=t();
  const j=await (await fetch("/api/subscriptions")).json();
@@ -956,6 +1010,8 @@ async function load(refresh){
  lastGrades=await (await fetch("/api/grades")).json();
  lastData=await (await fetch(refresh?"/api/refresh":"/api/aqi",{method:refresh?"POST":"GET"})).json();
  lastHistory=await (await fetch("/api/history")).json();
+ lastTs=await (await fetch("/api/timeseries")).json();
+ lastInd=await (await fetch("/api/indicators")).json();
  render();loadSubs();
  const uv=await (await fetch("/api/uv")).json();
  document.getElementById("c-uv").textContent=uv.max_uv==null?t().unknown:uv.max_uv;
@@ -966,6 +1022,7 @@ document.getElementById("btn-lang").onclick=()=>{lang=lang==="zh"?"en":"zh";loca
 document.getElementById("filter-county").onchange=renderStations;
 document.getElementById("filter-text").oninput=renderStations;
 document.getElementById("trend-county").onchange=renderTrend;
+document.getElementById("ts-series").onchange=renderTs;
 document.getElementById("btn-sub-add").onclick=async()=>{
  const county=document.getElementById("sub-county").value;
  const threshold=+document.getElementById("sub-threshold").value;

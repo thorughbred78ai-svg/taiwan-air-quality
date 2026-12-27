@@ -55,7 +55,7 @@ Total packages (including this crate): 60
 | socket2 | 0.6.7 |
 | syn | 3.0.10 |
 | sync_wrapper | 1.0.3 |
-| taiwan-air-quality | 1.0.0 |
+| taiwan-air-quality | 1.2.0 |
 | tokio | 1.55.0 |
 | tokio-macros | 2.7.2 |
 | tower | 0.5.3 |

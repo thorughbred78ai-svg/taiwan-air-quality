@@ -16,3 +16,6 @@ python3 telegram/test_bot.py             # unit tests
 無金鑰／抓取失敗為無法判讀，不推播為安全也不誤報警示。
 Push: notify on upward threshold crossing of county max AQI, deduped, baseline
 at subscribe; unknown data never pushes as safe or as an alert.
+歷線/指標請查 REST `/api/timeseries`、`/api/indicators`（無金鑰/無快照為
+cannot_judge）；Time series / indicators: see REST `/api/timeseries` and
+`/api/indicators` (cannot_judge without a key/snapshots).

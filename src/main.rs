@@ -3,7 +3,8 @@
 //
 // 功能：環境部 MOENV AQI 測站地圖（MapLibre GL JS OSM/NLSC）、AQI 官方分級與健康
 //       建議、縣市彙總、本機歷史快照趨勢、CSV 匯出、訂閱規則 demo、
-//       氣象署 CWA 紫外線（選配金鑰）。
+//       氣象署 CWA 紫外線（選配金鑰）、時間序列歷線目錄/查詢/CSV 與指標儀表板
+//       （皆源自本機快照與即時彙總，無金鑰/無快照一律 cannot_judge）。
 //
 // 資料來源（2026-12-26 實測）：
 //   環境部 MOENV 環境資料開放平臺 AQX_P_432（空氣品質指標 AQI，每小時）：
@@ -573,6 +574,265 @@ async fn api_export_csv(
     ([(header::CONTENT_TYPE, "text/csv; charset=utf-8")], out).into_response()
 }
 
+
+// ------------------------------------------------- time series + indicators
+// Series are derived only from accumulated local snapshots (which exist only
+// after successful MOENV fetches with a user-supplied key). With no key or no
+// snapshots the judgement is "cannot_judge": never good/safe, never backfilled.
+fn series_defs(hist: &[Snapshot]) -> Vec<(String, String, String, String)> {
+    let mut defs = vec![
+        ("national_avg_aqi".into(), "全國平均 AQI（測站加權）".into(), "National average AQI (station-weighted)".into(), "AQI".into()),
+        ("national_max_aqi".into(), "全國最高 AQI".into(), "National maximum AQI".into(), "AQI".into()),
+        ("stations_with_aqi".into(), "有 AQI 值測站數".into(), "Stations with an AQI value".into(), "stations".into()),
+        ("station_count".into(), "測站總數".into(), "Total stations".into(), "stations".into()),
+    ];
+    let mut counties: Vec<String> = Vec::new();
+    for h in hist {
+        for c in &h.counties {
+            if !counties.contains(&c.county) { counties.push(c.county.clone()); }
+        }
+    }
+    counties.sort();
+    for c in counties {
+        defs.push((format!("county_avg_aqi:{c}"), format!("{c} 平均 AQI"), format!("{c} average AQI"), "AQI".into()));
+        defs.push((format!("county_max_aqi:{c}"), format!("{c} 最高 AQI"), format!("{c} maximum AQI"), "AQI".into()));
+    }
+    defs
+}
+
+fn series_value(snap: &Snapshot, id: &str) -> Option<f64> {
+    match id {
+        "national_avg_aqi" => {
+            let (mut sum, mut n) = (0.0f64, 0usize);
+            for c in &snap.counties {
+                if let Some(a) = c.avg_aqi { sum += a * c.stations_with_aqi as f64; n += c.stations_with_aqi; }
+            }
+            if n == 0 { None } else { Some(sum / n as f64) }
+        }
+        "national_max_aqi" => snap.counties.iter().filter_map(|c| c.max_aqi).max().map(|x| x as f64),
+        "stations_with_aqi" => Some(snap.counties.iter().map(|c| c.stations_with_aqi).sum::<usize>() as f64),
+        "station_count" => Some(snap.station_count as f64),
+        _ => {
+            let (kind, county) = id.split_once(':')?;
+            let c = snap.counties.iter().find(|c| c.county == county)?;
+            match kind {
+                "county_avg_aqi" => c.avg_aqi,
+                "county_max_aqi" => c.max_aqi.map(|x| x as f64),
+                _ => None,
+            }
+        }
+    }
+}
+
+fn series_points(hist: &[Snapshot], id: &str) -> Vec<Value> {
+    hist.iter().filter_map(|h| series_value(h, id).map(|v| json!({
+        "t": h.fetched_at, "publish_time": h.publish_time, "value": (v * 10.0).round() / 10.0,
+    }))).collect()
+}
+
+fn ts_note(snapshots: usize) -> (String, String) {
+    let has_key = !std::env::var("MOENV_API_KEY").unwrap_or_default().trim().is_empty();
+    if snapshots > 0 || has_key {
+        ("歷線源自本機快照累積（MOENV AQX_P_432 成功抓取時記錄），非官方歷史資料庫；服務未運行期間無資料、不補值。無快照時無法判讀，不代表空氣品質良好或安全。正式歷史查詢見環境部空氣品質監測網。".into(),
+         "Series come from accumulated local snapshots (recorded on successful MOENV AQX_P_432 fetches), not an official archive; gaps mean the service was off and are never backfilled. No snapshots means cannot judge, never good or safe. See the official MOENV air quality site for official history.".into())
+    } else {
+        ("未設定 MOENV_API_KEY 且無合法免金鑰即時/歷史 AQI 來源（2026-12-26/27 實測），歷線無法判讀，不代表空氣品質良好或安全。請至環境部環境資料開放平臺申請 api_key 後設定環境變數，服務運行並成功抓取後即累積快照歷線；正式資訊見環境部空氣品質監測網。".into(),
+         "MOENV_API_KEY is not set and there is no lawful keyless live/history AQI source (probed 2026-12-26/27), so the series cannot be judged; that never means good or safe. Apply for an api_key on the MOENV open data platform and set the env var; snapshots then accumulate while the service runs. Official information: MOENV air quality site.".into())
+    }
+}
+
+#[derive(Deserialize)]
+struct TsQuery {
+    series: Option<String>,
+    limit: Option<usize>,
+}
+
+async fn api_timeseries(State(state): State<Arc<AppState>>, Query(q): Query<TsQuery>) -> Response {
+    let hist = state.history.lock().unwrap().clone();
+    let defs = series_defs(&hist);
+    let (note_zh, note_en) = ts_note(hist.len());
+    if let Some(id) = q.series.as_deref().filter(|s| !s.is_empty()) {
+        let Some(def) = defs.iter().find(|d| d.0 == id) else {
+            return (StatusCode::NOT_FOUND, Json(json!({
+                "status": "unknown_series", "judgement": "cannot_judge", "series": id,
+                "error": "unknown series id; GET /api/timeseries lists the catalog",
+                "note_zh": note_zh, "note_en": note_en,
+                "official_site": "https://airtw.moenv.gov.tw",
+            }))).into_response();
+        };
+        let mut points = series_points(&hist, id);
+        let limit = q.limit.unwrap_or(1000).clamp(1, 1000);
+        if points.len() > limit { points.drain(..points.len() - limit); }
+        let known = !points.is_empty();
+        return Json(json!({
+            "status": if known { "ok" } else { "cannot_judge" },
+            "judgement": if known { "known" } else { "cannot_judge" },
+            "series": def.0, "name_zh": def.1, "name_en": def.2, "unit": def.3,
+            "source_zh": "本機快照（MOENV AQX_P_432）", "source_en": "Local snapshots (MOENV AQX_P_432)",
+            "points": points, "note_zh": note_zh, "note_en": note_en,
+            "official_site": "https://airtw.moenv.gov.tw",
+        })).into_response();
+    }
+    let catalog: Vec<Value> = defs.iter().map(|d| {
+        let pts = series_points(&hist, &d.0);
+        json!({
+            "id": d.0, "name_zh": d.1, "name_en": d.2, "unit": d.3,
+            "points": pts.len(),
+            "judgement": if pts.is_empty() { "cannot_judge" } else { "known" },
+            "first_publish_time": pts.first().map(|p| p["publish_time"].clone()),
+            "last_publish_time": pts.last().map(|p| p["publish_time"].clone()),
+            "query": format!("/api/timeseries?series={}", url_encode(&d.0)),
+            "csv": format!("/api/timeseries.csv?series={}", url_encode(&d.0)),
+        })
+    }).collect();
+    let any = catalog.iter().any(|c| c["judgement"] == "known");
+    Json(json!({
+        "status": if any { "ok" } else { "cannot_judge" },
+        "judgement": if any { "known" } else { "cannot_judge" },
+        "snapshots": hist.len(),
+        "has_key": !std::env::var("MOENV_API_KEY").unwrap_or_default().trim().is_empty(),
+        "series": catalog, "note_zh": note_zh, "note_en": note_en,
+        "official_site": "https://airtw.moenv.gov.tw",
+        "official_data_platform": "https://data.moenv.gov.tw",
+    })).into_response()
+}
+
+async fn api_timeseries_csv(State(state): State<Arc<AppState>>, Query(q): Query<TsQuery>) -> Response {
+    let hist = state.history.lock().unwrap().clone();
+    let defs = series_defs(&hist);
+    let mut out = String::from("series,timestamp_epoch,publish_time,value,unit\n");
+    let selected: Vec<_> = match q.series.as_deref().filter(|s| !s.is_empty()) {
+        Some(id) => {
+            if !defs.iter().any(|d| d.0 == id) {
+                return (StatusCode::NOT_FOUND,
+                    [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+                    "unknown series id; GET /api/timeseries lists the catalog\n").into_response();
+            }
+            defs.iter().filter(|d| d.0 == id).collect()
+        }
+        None => defs.iter().collect(),
+    };
+    for d in selected {
+        let mut pts = series_points(&hist, &d.0);
+        let limit = q.limit.unwrap_or(1000).clamp(1, 1000);
+        if pts.len() > limit { pts.drain(..pts.len() - limit); }
+        for p in pts {
+            out.push_str(&format!("{},{},{},{},{}\n",
+                csv_escape(&d.0), p["t"], csv_escape(p["publish_time"].as_str().unwrap_or("")),
+                p["value"], csv_escape(&d.3)));
+        }
+    }
+    ([(header::CONTENT_TYPE, "text/csv; charset=utf-8")], out).into_response()
+}
+
+fn indicator(id: &str, zh: &str, en: &str, value: Option<f64>, unit: &str,
+             detail_zh: String, detail_en: String) -> Value {
+    json!({
+        "id": id, "name_zh": zh, "name_en": en,
+        "value": value.map(|v| (v * 10.0).round() / 10.0), "unit": unit,
+        "judgement": if value.is_some() { "known" } else { "cannot_judge" },
+        "detail_zh": detail_zh, "detail_en": detail_en,
+    })
+}
+
+fn build_indicators(data: &AqiData, hist: &[Snapshot], now: i64) -> Value {
+    let counties = summarize_counties(&data.stations);
+    let with: Vec<&Station> = data.stations.iter().filter(|s| s.aqi.is_some()).collect();
+    let known = data.status == "ok" && !with.is_empty();
+    let cj_zh = "無即時資料（無金鑰或抓取失敗）：無法判讀，不代表良好、安全或官方警戒狀態".to_string();
+    let cj_en = "No live data (no key or fetch failed): cannot judge; never good, safe, or an official alert state".to_string();
+    let avg_of = |f: &dyn Fn(&Station) -> Option<f64>| -> Option<f64> {
+        let vals: Vec<f64> = data.stations.iter().filter_map(|s| f(s)).collect();
+        if vals.is_empty() { None } else { Some(vals.iter().sum::<f64>() / vals.len() as f64) }
+    };
+    let max_of = |f: &dyn Fn(&Station) -> Option<f64>| -> Option<f64> {
+        data.stations.iter().filter_map(|s| f(s)).fold(None, |a: Option<f64>, x| Some(a.map_or(x, |y| y.max(x))))
+    };
+    let mut dist = serde_json::Map::new();
+    for g in ["good", "moderate", "usg", "unhealthy", "very_unhealthy", "hazardous", "unknown"] {
+        dist.insert(g.into(), json!(data.stations.iter().filter(|s| s.grade == g).count()));
+    }
+    let mut grade_ind = indicator("grade_distribution", "AQI 分級測站分布", "Stations by AQI band",
+        if known { Some(with.len() as f64) } else { None }, "stations",
+        if known { "依環境部官方六級分級統計目前測站數；無法判讀測站另計，不併入良好".into() } else { cj_zh.clone() },
+        if known { "Current station counts by the official MOENV six bands; unknown stations are counted separately, never as good".into() } else { cj_en.clone() });
+    grade_ind["distribution"] = Value::Object(dist);
+    let counties_with = counties.iter().filter(|c| c.max_aqi.is_some()).count();
+    let freshness = match (known, data.fetched_at) {
+        (true, Some(f)) => Some((now - f).max(0) as f64),
+        _ => None,
+    };
+    let last_snap_age = hist.last().map(|h| (now - h.fetched_at).max(0) as f64);
+    let indicators = vec![
+        indicator("national_avg_aqi", "全國平均 AQI", "National average AQI",
+            if known { avg_of(&|s| s.aqi.map(|x| x as f64)) } else { None }, "AQI",
+            if known { format!("{} 個有值測站之平均（本機彙總，非官方全國指標）", with.len()) } else { cj_zh.clone() },
+            if known { format!("Mean over {} stations with values (local aggregate, not an official national index)", with.len()) } else { cj_en.clone() }),
+        indicator("national_max_aqi", "全國最高 AQI", "National maximum AQI",
+            if known { with.iter().map(|s| s.aqi.unwrap()).max().map(|x| x as f64) } else { None }, "AQI",
+            if known { "目前最高測站 AQI；分級與健康建議見分級表".into() } else { cj_zh.clone() },
+            if known { "Highest station AQI now; see the band table for guidance".into() } else { cj_en.clone() }),
+        grade_ind,
+        indicator("station_completeness_pct", "測站 AQI 完整度", "Station AQI completeness",
+            if known && !data.stations.is_empty() { Some(with.len() as f64 * 100.0 / data.stations.len() as f64) } else { None }, "%",
+            if known { format!("{}/{} 測站有 AQI 值", with.len(), data.stations.len()) } else { cj_zh.clone() },
+            if known { format!("{}/{} stations report an AQI value", with.len(), data.stations.len()) } else { cj_en.clone() }),
+        indicator("county_completeness_pct", "縣市資料完整度", "County data completeness",
+            if known && !counties.is_empty() { Some(counties_with as f64 * 100.0 / counties.len() as f64) } else { None }, "%",
+            if known { format!("{}/{} 縣市至少一站有值", counties_with, counties.len()) } else { cj_zh.clone() },
+            if known { format!("{}/{} counties have at least one station with a value", counties_with, counties.len()) } else { cj_en.clone() }),
+        indicator("pm25_avg", "PM2.5 平均", "PM2.5 average",
+            if known { avg_of(&|s| s.pm25) } else { None }, "µg/m³",
+            if known { "有值測站平均（本機彙總）".into() } else { cj_zh.clone() },
+            if known { "Mean over stations reporting PM2.5 (local aggregate)".into() } else { cj_en.clone() }),
+        indicator("pm25_max", "PM2.5 最高", "PM2.5 maximum",
+            if known { max_of(&|s| s.pm25) } else { None }, "µg/m³",
+            if known { "目前最高測站 PM2.5".into() } else { cj_zh.clone() },
+            if known { "Highest station PM2.5 now".into() } else { cj_en.clone() }),
+        indicator("pm10_avg", "PM10 平均", "PM10 average",
+            if known { avg_of(&|s| s.pm10) } else { None }, "µg/m³",
+            if known { "有值測站平均（本機彙總）".into() } else { cj_zh.clone() },
+            if known { "Mean over stations reporting PM10 (local aggregate)".into() } else { cj_en.clone() }),
+        indicator("o3_avg", "O3 平均", "O3 average",
+            if known { avg_of(&|s| s.o3) } else { None }, "ppb",
+            if known { "有值測站平均（本機彙總）".into() } else { cj_zh.clone() },
+            if known { "Mean over stations reporting O3 (local aggregate)".into() } else { cj_en.clone() }),
+        indicator("data_age_secs", "資料新鮮度（距抓取秒數）", "Data freshness (seconds since fetch)",
+            freshness, "s",
+            match &data.publish_time { Some(p) if known => format!("上游發布時間 {p}；快取 10 分鐘"), _ => cj_zh.clone() },
+            match &data.publish_time { Some(p) if known => format!("Upstream publish time {p}; cached 10 minutes"), _ => cj_en.clone() }),
+        indicator("history_snapshots", "本機歷史快照數", "Local history snapshots",
+            Some(hist.len() as f64), "snapshots",
+            if hist.is_empty() { "尚無快照：歷線無法判讀（需金鑰且服務運行成功抓取後累積），不代表空氣品質良好".into() }
+            else { "本機累積快照，非官方歷史資料庫；未運行期間無資料".into() },
+            if hist.is_empty() { "No snapshots yet: the time series cannot be judged (needs a key and successful fetches while running); never means good air".into() }
+            else { "Locally accumulated snapshots, not an official archive; gaps mean the service was off".into() }),
+        indicator("last_snapshot_age_secs", "距最近快照秒數", "Seconds since latest snapshot",
+            last_snap_age, "s",
+            if hist.is_empty() { "尚無快照，無法判讀".into() } else { "最近一筆本機快照距今秒數".into() },
+            if hist.is_empty() { "No snapshot yet; cannot judge".into() } else { "Age of the latest local snapshot".into() }),
+    ];
+    json!({
+        "status": if known { "ok" } else { "cannot_judge" },
+        "judgement": if known { "known" } else { "cannot_judge" },
+        "data_status": data.status,
+        "has_key": !std::env::var("MOENV_API_KEY").unwrap_or_default().trim().is_empty(),
+        "publish_time": data.publish_time, "fetched_at": data.fetched_at,
+        "station_count": data.stations.len(), "stations_with_aqi": with.len(),
+        "snapshots": hist.len(),
+        "indicators": indicators,
+        "note_zh": "指標為本機彙總（MOENV AQX_P_432 即時值＋本機快照），非官方警戒或官方全國指標；無資料一律無法判讀，不代表良好或安全。正式資訊以環境部空氣品質監測網為準。",
+        "note_en": "Indicators are local aggregates (MOENV AQX_P_432 live values plus local snapshots), not official alerts or an official national index; missing data is always cannot-judge, never good or safe. The official MOENV air quality site prevails.",
+        "official_site": "https://airtw.moenv.gov.tw",
+    })
+}
+
+async fn api_indicators(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let data = get_aqi(&state, false).await;
+    let hist = state.history.lock().unwrap().clone();
+    Json(build_indicators(&data, &hist, now_epoch()))
+}
+
 async fn api_uv(State(state): State<Arc<AppState>>) -> Json<Value> {
     {
         let c = state.uv_cache.lock().unwrap();
@@ -736,6 +996,9 @@ async fn main() {
         .route("/api/counties", get(api_counties))
         .route("/api/grades", get(api_grades))
         .route("/api/history", get(api_history))
+        .route("/api/timeseries", get(api_timeseries))
+        .route("/api/timeseries.csv", get(api_timeseries_csv))
+        .route("/api/indicators", get(api_indicators))
         .route("/api/uv", get(api_uv))
         .route("/api/subscriptions", get(api_rules).post(api_rules_add))
         .route("/api/subscriptions/delete", post(api_rules_delete))
@@ -887,6 +1150,55 @@ mod tests {
         let mut out = Vec::new();
         collect_uv(&v, &mut out);
         assert_eq!(out, vec![5.0, 8.5]);
+    }
+
+
+    #[test]
+    fn timeseries_from_snapshots_and_cannot_judge_empty() {
+        let snap = |t: i64, avg: f64, max: i64| Snapshot {
+            fetched_at: t, publish_time: format!("t{t}"), station_count: 2,
+            counties: vec![CountySummary { county: "Taoyuan".into(), stations: 2,
+                stations_with_aqi: 2, avg_aqi: Some(avg), max_aqi: Some(max),
+                worst_station: Some("a".into()), grade: grade_of(Some(max)).into() }],
+        };
+        let hist = vec![snap(100, 40.0, 60), snap(200, 80.0, 120)];
+        let pts = series_points(&hist, "county_avg_aqi:Taoyuan");
+        assert_eq!(pts.len(), 2);
+        assert_eq!(pts[1]["value"], 80.0);
+        assert_eq!(series_points(&hist, "national_max_aqi")[1]["value"], 120.0);
+        assert!(series_defs(&hist).iter().any(|d| d.0 == "county_max_aqi:Taoyuan"));
+        // No snapshots: catalog still lists national series, all empty.
+        let defs = series_defs(&[]);
+        assert_eq!(defs.len(), 4);
+        assert!(defs.iter().all(|d| series_points(&[], &d.0).is_empty()));
+        assert!(series_points(&hist, "county_avg_aqi:Nowhere").is_empty());
+    }
+
+    #[test]
+    fn indicators_cannot_judge_without_data_known_with_data() {
+        let empty = AqiData { status: "no_key".into(), ..Default::default() };
+        let v = build_indicators(&empty, &[], 1000);
+        assert_eq!(v["judgement"], "cannot_judge");
+        let inds = v["indicators"].as_array().unwrap();
+        assert!(inds.iter().filter(|i| i["id"] != "history_snapshots")
+            .all(|i| i["judgement"] == "cannot_judge" && i["value"].is_null()));
+        let mk = |name: &str, aqi: Option<i64>| Station {
+            site_name: name.into(), county: "Taoyuan".into(), aqi,
+            grade: grade_of(aqi).into(), pm25: Some(10.0), ..Default::default()
+        };
+        let data = AqiData { status: "ok".into(), fetched_at: Some(900),
+            publish_time: Some("2026/12/27 19:00".into()),
+            stations: vec![mk("a", Some(40)), mk("b", Some(160)), mk("c", None)],
+            ..Default::default() };
+        let v = build_indicators(&data, &[], 1000);
+        assert_eq!(v["judgement"], "known");
+        let get = |id: &str| v["indicators"].as_array().unwrap().iter()
+            .find(|i| i["id"] == id).unwrap().clone();
+        assert_eq!(get("national_avg_aqi")["value"], 100.0);
+        assert_eq!(get("national_max_aqi")["value"], 160.0);
+        assert_eq!(get("grade_distribution")["distribution"]["good"], 1);
+        assert_eq!(get("grade_distribution")["distribution"]["unknown"], 1);
+        assert_eq!(get("data_age_secs")["value"], 100.0);
     }
 
     #[test]
