@@ -30,7 +30,7 @@
 官方分級健康建議、本機歷史快照趨勢與 CSV 匯出，讓你一眼看懂空氣品質。
 
 ### 功能
-- 測站地圖（Leaflet，OpenStreetMap／國土測繪中心 NLSC 底圖切換），依 AQI 分級著色
+- 測站地圖（MapLibre GL JS，OpenStreetMap／國土測繪中心 NLSC 底圖切換），依 AQI 分級著色
 - AQI 官方六級分級（良好／普通／對敏感族群不健康／對所有族群不健康／非常不健康／危害）與健康建議
 - 縣市彙總（平均／最高 AQI、最差測站）、測站明細篩選搜尋（PM2.5、PM10、O3 等）
 - 歷史趨勢：本機快照累積（服務運行且抓取成功時記錄，未運行期間無資料，明確標示）
@@ -69,7 +69,7 @@ Taiwan: GIS map, county summary, official health guidance, local history
 snapshots and CSV export.
 
 ### Features
-- Station map (Leaflet, OpenStreetMap / NLSC basemap toggle), colored by AQI band
+- Station map (MapLibre GL JS, OpenStreetMap / NLSC basemap toggle), colored by AQI band
 - Official six AQI bands (Good / Moderate / USG / Unhealthy / Very unhealthy /
   Hazardous) with health guidance for the general public and sensitive groups
 - County summary (average / max AQI, worst station), station filtering and
@@ -107,3 +107,8 @@ cargo run --release               # http://127.0.0.1:8928
   county names are mapped to English
 
 Creator: HHHuang. See also the [Taiwan Water Open Series](https://github.com/thorughbred78ai-svg/taiwan-water-open-series).
+
+## 地圖引擎 / Map engine
+
+- 繁體中文：互動地圖使用 MapLibre GL JS 4.7.1 與 OpenFreeMap 向量圖磚（OpenStreetMap 資料）；NLSC 臺灣通用電子地圖與 WMS 疊圖仍可切換。縮放、拖曳、popup 與搜尋行為維持不變；無資料或無法判讀時不標示安全。
+- English: Interactive maps use MapLibre GL JS 4.7.1 with OpenFreeMap vector tiles (OpenStreetMap data); NLSC e-Map raster and WMS overlays remain switchable. Zoom, pan, popups and search are preserved; missing or cannot-judge data is never shown as safe.

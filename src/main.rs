@@ -1,7 +1,7 @@
 // 台灣空氣品質 AQI 平台 / Taiwan Air Quality (AQI) Platform
 // Creator: HHHuang. License: MIT.
 //
-// 功能：環境部 MOENV AQI 測站地圖（Leaflet OSM/NLSC）、AQI 官方分級與健康
+// 功能：環境部 MOENV AQI 測站地圖（MapLibre GL JS OSM/NLSC）、AQI 官方分級與健康
 //       建議、縣市彙總、本機歷史快照趨勢、CSV 匯出、訂閱規則 demo、
 //       氣象署 CWA 紫外線（選配金鑰）。
 //
