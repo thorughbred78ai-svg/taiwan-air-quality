@@ -30,3 +30,6 @@
 
 - Initial release: MOENV AQI station map, county summary, health guidance,
   local history snapshots, CSV export (user-supplied key).
+
+## Unreleased
+- hh-spec-v3: verification gate script, AI default qwen3.5:0.8b think:false, low-cost analysis/visual rules.
